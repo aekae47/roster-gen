@@ -123,6 +123,29 @@ export default function RosterGen() {
 
   const toastTimeoutRef = useRef(null);
   const quickAddInputRef = useRef(null);
+  const calendarContainerRef = useRef(null);
+  const tableViewRef = useRef(null);
+  const quickAssignRef = useRef(null);
+
+  // Deselect drag tool when clicking/tapping outside calendar and quick assign palette
+  useEffect(() => {
+    if (!selectedTool) return;
+
+    const handlePointerDownOutside = (e) => {
+      const isInsideCalendar = calendarContainerRef.current?.contains(e.target);
+      const isInsideTable = tableViewRef.current?.contains(e.target);
+      const isInsideQuickAssign = quickAssignRef.current?.contains(e.target);
+
+      if (!isInsideCalendar && !isInsideTable && !isInsideQuickAssign) {
+        setSelectedTool(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
+  }, [selectedTool]);
 
   // 1. Initial Load from Cache (Immediate)
   useEffect(() => {
@@ -442,7 +465,12 @@ export default function RosterGen() {
       }
     } else if (selectedTool) {
       const current = assignments[dateKey] || [];
-      if (!current.includes(selectedTool) && current.length < 3) {
+      if (current.includes(selectedTool)) {
+        const newAssigns = { ...assignments, [dateKey]: current.filter(id => id !== selectedTool) };
+        setAssignments(newAssigns);
+        saveToCloud({ assignments: newAssigns });
+        showAssignmentToast(selectedTool, newAssigns);
+      } else if (current.length < 3) {
         const newAssigns = { ...assignments, [dateKey]: [...current, selectedTool] };
         setAssignments(newAssigns);
         saveToCloud({ assignments: newAssigns });
@@ -738,7 +766,7 @@ export default function RosterGen() {
           </div>
         </div>
 
-        <div className={cn(viewMode === 'table' ? 'hidden' : 'block', 'print-hide')}>
+        <div ref={calendarContainerRef} className={cn(viewMode === 'table' ? 'hidden' : 'block', 'print-hide')}>
           <div className="bg-white/40 dark:bg-gray-900/40 backdrop-blur-xl border border-white/50 dark:border-gray-700 rounded-2xl overflow-hidden shadow-2xl">
               <div className="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 py-3 text-center shadow-md">
                  <h2 className="text-white font-bold text-lg tracking-wide">{cycle.startDate.toLocaleString('default', { month: 'long' })} / {cycle.endDate.toLocaleString('default', { month: 'long' })}</h2>
@@ -748,12 +776,12 @@ export default function RosterGen() {
           </div>
         </div>
         
-        <div className={cn(viewMode === 'calendar' ? 'hidden print:block' : 'block')}>
+        <div ref={tableViewRef} className={cn(viewMode === 'calendar' ? 'hidden print:block' : 'block')}>
           {renderTableView()}
         </div>
 
         {viewMode === 'calendar' && !isLocked && (
-          <div className="mt-6 bg-white/80 dark:bg-gray-800/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700 print-hide">
+          <div ref={quickAssignRef} className="mt-6 bg-white/80 dark:bg-gray-800/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700 print-hide">
             <div className="flex justify-between items-center mb-3">
                <div className="text-[10px] font-bold uppercase text-gray-400">Quick Assign</div>
                <button onClick={() => setSelectedTool(selectedTool === 'eraser' ? null : 'eraser')} className={cn("px-2 py-1 rounded-md border flex items-center gap-1 text-[9px] font-bold transition-all", selectedTool === 'eraser' ? "bg-red-100 border-red-500 text-red-600" : "bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-500")}><Eraser size={12} /> CLEAR</button>
