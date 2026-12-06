@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   UserPlus, Lock, Unlock, Sun, Moon, 
-  ChevronLeft, ChevronRight, FileText, 
+  ChevronLeft, ChevronRight, ChevronDown, FileText, 
   Trash2, Check, X, Eraser, BarChart3, PieChart, Copy,
   Calendar, Table, Printer
 } from 'lucide-react';
@@ -86,6 +86,7 @@ export default function RosterGen() {
   const [quickAddInput, setQuickAddInput] = useState('');
   const [quickAddDocId, setQuickAddDocId] = useState(null);
   const [quickAddDates, setQuickAddDates] = useState([]);
+  const [isQuickAssignOpen, setIsQuickAssignOpen] = useState(false);
 
   const getDutyCycleKey = () => {
     const now = new Date();
@@ -803,11 +804,37 @@ export default function RosterGen() {
 
         {viewMode === 'calendar' && !isLocked && (
           <div ref={quickAssignRef} className="mt-6 bg-white/80 dark:bg-gray-800/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700 print-hide">
-            <div className="flex justify-between items-center mb-3">
-               <div className="text-[10px] font-bold uppercase text-gray-400">Quick Assign</div>
-               <button onClick={() => setSelectedTool(selectedTool === 'eraser' ? null : 'eraser')} className={cn("px-2 py-1 rounded-md border flex items-center gap-1 text-[9px] font-bold transition-all", selectedTool === 'eraser' ? "bg-red-100 border-red-500 text-red-600" : "bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-500")}><Eraser size={12} /> CLEAR</button>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setIsQuickAssignOpen(prev => !prev)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setIsQuickAssignOpen(prev => !prev);
+                }
+              }}
+              className={cn("flex justify-between items-center cursor-pointer select-none", isQuickAssignOpen && "mb-3")}
+            >
+               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-gray-400">
+                 {isQuickAssignOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                 <span>Quick Assign</span>
+               </div>
+               {(isQuickAssignOpen || selectedTool === 'eraser') && (
+                 <button
+                   onClick={(e) => {
+                     e.stopPropagation();
+                     setSelectedTool(selectedTool === 'eraser' ? null : 'eraser');
+                   }}
+                   className={cn("px-2 py-1 rounded-md border flex items-center gap-1 text-[9px] font-bold transition-all", selectedTool === 'eraser' ? "bg-red-100 border-red-500 text-red-600" : "bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-500")}
+                 >
+                   <Eraser size={12} /> CLEAR
+                 </button>
+               )}
             </div>
-            <div className="space-y-4">
+            {isQuickAssignOpen && (
+              <>
+                <div className="space-y-4">
               {Object.keys(CATEGORIES).map(catKey => {
                 const catDocs = doctors.filter(d => d.category === catKey);
                 if (catDocs.length === 0) return null;
@@ -894,6 +921,8 @@ export default function RosterGen() {
                  <p className="text-[9px] text-gray-400 mt-1 italic pl-1">Type date number, hit Space or Comma. Hit Enter to save.</p>
                )}
             </div>
+              </>
+            )}
           </div>
         )}
 
