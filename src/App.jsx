@@ -638,6 +638,8 @@ export default function RosterGen() {
           const assignedDocs = (assignments[dateKey] || [])
             .map(id => doctors.find(d => d.id === id)).filter(Boolean)
             .sort((a, b) => CATEGORIES[a.category].rank - CATEGORIES[b.category].rank);
+          const fac = assignedDocs.filter(d => d.category === 'faculty');
+          const pgs = assignedDocs.filter(d => d.category !== 'faculty');
           const note = notes[dateKey] ?? (date.getDay() === 0 ? getDayUnit(date) : "");
 
           let cellBg = "bg-white/90 dark:bg-gray-900/80";
@@ -651,7 +653,18 @@ export default function RosterGen() {
                 {date.getDate()}
               </span>
               <div className="flex flex-col gap-px w-full">
-                {assignedDocs.map(doc => (
+                {fac.length > 0 ? (
+                  fac.map(doc => (
+                    <div key={doc.id} style={{ backgroundColor: doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] text-gray-900 px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm">
+                      {doc.name}
+                    </div>
+                  ))
+                ) : pgs.length > 0 ? (
+                  <div aria-hidden="true" style={{ fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] px-0.5 py-px leading-[1.1] select-none">
+                    &nbsp;
+                  </div>
+                ) : null}
+                {pgs.map(doc => (
                   <div key={doc.id} style={{ backgroundColor: doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] text-gray-900 px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm">
                     {doc.name}
                   </div>
