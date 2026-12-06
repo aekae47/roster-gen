@@ -660,7 +660,11 @@ export default function RosterGen() {
                     </div>
                   ))
                 ) : pgs.length > 0 ? (
-                  <div aria-hidden="true" style={{ fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] px-0.5 py-px leading-[1.1] select-none">
+                  <div
+                    aria-hidden="true"
+                    style={{ fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }}
+                    className="text-[10px] px-0.5 py-px rounded-[2px] leading-[1.1] select-none bg-gray-200/60 dark:bg-gray-700/40 border border-gray-300/70 dark:border-gray-600/50"
+                  >
                     &nbsp;
                   </div>
                 ) : null}
