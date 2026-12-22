@@ -3,7 +3,7 @@ import {
   UserPlus, Lock, Unlock, Sun, Moon, 
   ChevronLeft, ChevronRight, ChevronDown, FileText, 
   Trash2, Check, X, Eraser, BarChart3, PieChart, Copy,
-  Calendar, Table, Printer
+  Calendar, Table, Printer, Archive, ArchiveRestore
 } from 'lucide-react';
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, onSnapshot, setDoc } from "firebase/firestore";
@@ -87,6 +87,8 @@ export default function RosterGen() {
   const [quickAddDocId, setQuickAddDocId] = useState(null);
   const [quickAddDates, setQuickAddDates] = useState([]);
   const [isQuickAssignOpen, setIsQuickAssignOpen] = useState(false);
+  const [showArchivedStaff, setShowArchivedStaff] = useState(false);
+  const [showArchivedInEditor, setShowArchivedInEditor] = useState(false);
 
   const getDutyCycleKey = () => {
     const now = new Date();
@@ -364,7 +366,7 @@ export default function RosterGen() {
   const quickAddSuggestions = useMemo(() => {
      if (!quickAddInput.trim()) return [];
      if (!quickAddDocId) {
-        return doctors.filter(d => d.name.toLowerCase().includes(quickAddInput.toLowerCase()) || (d.longName && d.longName.toLowerCase().includes(quickAddInput.toLowerCase()))).slice(0, 5);
+        return doctors.filter(d => !d.archived && (d.name.toLowerCase().includes(quickAddInput.toLowerCase()) || (d.longName && d.longName.toLowerCase().includes(quickAddInput.toLowerCase())))).slice(0, 5);
      } else {
         return cycle.dates.filter(d => d.getDate().toString().startsWith(quickAddInput.trim())).slice(0, 5);
      }
@@ -505,6 +507,10 @@ export default function RosterGen() {
     }
   };
 
+  const handleToggleArchiveDoctor = (docId) => {
+    setDoctors(doctors.map(d => d.id === docId ? { ...d, archived: !d.archived } : d));
+  };
+
   const renderTableView = () => {
     const todayKey = getDutyCycleKey();
     
@@ -591,14 +597,14 @@ export default function RosterGen() {
                   {/* Faculty */}
                   <td className="p-2 align-middle border-l border-gray-50 dark:border-gray-800/30 print:border-none print:py-[1px] print:px-1">
                     <div className="flex flex-wrap gap-1 print:gap-0">
-                      {fac.map((d, i) => <span key={d.id} className="print-doc-badge text-[11px] font-bold shadow-sm print:uppercase print:text-[9.5pt]" style={{ '--doc-bg': d.color + '99', backgroundColor: 'var(--doc-bg)', color: '#000', padding: '1px 5px', borderRadius: '4px', fontFamily: '"PT Sans Narrow", sans-serif' }}>{(d.longName || d.name)}{i < fac.length - 1 ? <span className="hidden print:inline">,&nbsp;</span> : ''}</span>)}
+                      {fac.map((d, i) => <span key={d.id} className="print-doc-badge text-[11px] font-bold shadow-sm print:uppercase print:text-[9.5pt]" style={{ '--doc-bg': d.archived ? '#e5e7eb' : d.color + '99', backgroundColor: 'var(--doc-bg)', color: d.archived ? '#6b7280' : '#000', padding: '1px 5px', borderRadius: '4px', fontFamily: '"PT Sans Narrow", sans-serif' }}>{(d.longName || d.name)}{i < fac.length - 1 ? <span className="hidden print:inline">,&nbsp;</span> : ''}</span>)}
                     </div>
                   </td>
                   
                   {/* PG */}
                   <td className="p-2 align-middle border-l border-gray-50 dark:border-gray-800/30 print:border-none print:py-[1px] print:px-1">
                     <div className="flex flex-wrap gap-1 print:gap-0">
-                      {pgs.map((d, i) => <span key={d.id} className="print-doc-badge text-[11px] font-bold shadow-sm print:uppercase print:text-[9.5pt]" style={{ '--doc-bg': d.color + '99', backgroundColor: 'var(--doc-bg)', color: '#000', padding: '1px 5px', borderRadius: '4px', fontFamily: '"PT Sans Narrow", sans-serif' }}>{(d.longName || d.name)}{i < pgs.length - 1 ? <span className="hidden print:inline">,&nbsp;</span> : ''}</span>)}
+                      {pgs.map((d, i) => <span key={d.id} className="print-doc-badge text-[11px] font-bold shadow-sm print:uppercase print:text-[9.5pt]" style={{ '--doc-bg': d.archived ? '#e5e7eb' : d.color + '99', backgroundColor: 'var(--doc-bg)', color: d.archived ? '#6b7280' : '#000', padding: '1px 5px', borderRadius: '4px', fontFamily: '"PT Sans Narrow", sans-serif' }}>{(d.longName || d.name)}{i < pgs.length - 1 ? <span className="hidden print:inline">,&nbsp;</span> : ''}</span>)}
                     </div>
                   </td>
                 </tr>
@@ -656,7 +662,7 @@ export default function RosterGen() {
               <div className="flex flex-col gap-px w-full">
                 {fac.length > 0 ? (
                   fac.map(doc => (
-                    <div key={doc.id} style={{ backgroundColor: doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] text-gray-900 px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm">
+                    <div key={doc.id} style={{ backgroundColor: doc.archived ? '#e5e7eb' : doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className={cn("text-[10px] px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm", doc.archived ? "text-gray-500 dark:bg-gray-600/60 dark:text-gray-300" : "text-gray-900")}>
                       {doc.name}
                     </div>
                   ))
@@ -674,7 +680,7 @@ export default function RosterGen() {
                   </div>
                 ) : null}
                 {pgs.map(doc => (
-                  <div key={doc.id} style={{ backgroundColor: doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className="text-[10px] text-gray-900 px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm">
+                  <div key={doc.id} style={{ backgroundColor: doc.archived ? '#e5e7eb' : doc.color + '99', fontFamily: '"PT Sans Narrow", sans-serif', fontWeight: 700 }} className={cn("text-[10px] px-0.5 py-px rounded-[2px] text-center leading-[1.1] break-words shadow-sm backdrop-blur-sm", doc.archived ? "text-gray-500 dark:bg-gray-600/60 dark:text-gray-300" : "text-gray-900")}>
                     {doc.name}
                   </div>
                 ))}
@@ -836,7 +842,7 @@ export default function RosterGen() {
               <>
                 <div className="space-y-4">
               {Object.keys(CATEGORIES).map(catKey => {
-                const catDocs = doctors.filter(d => d.category === catKey);
+                const catDocs = doctors.filter(d => d.category === catKey && !d.archived);
                 if (catDocs.length === 0) return null;
                 return (
                   <div key={catKey}>
@@ -931,7 +937,7 @@ export default function RosterGen() {
             <div className="flex items-center gap-2 mb-3 pb-2 border-b border-gray-100 dark:border-gray-700"><BarChart3 size={16} className="text-purple-500" /><h3 className="text-xs font-black uppercase text-gray-500 tracking-widest">Total Counts</h3></div>
             <div className="space-y-3">
               {Object.entries(CATEGORIES).map(([catKey, cat]) => (
-                <div key={catKey}><div className={cn("text-[9px] font-bold uppercase mb-1", cat.color)}>{cat.label}</div><div className="grid grid-cols-4 gap-2">{doctors.filter(d => d.category === catKey).map(doc => { const { count, suns } = getDocStatsInCycle(doc.id); if (count === 0) return null; return ( <div key={doc.id} className="flex flex-col items-center bg-gray-50 dark:bg-gray-700/50 rounded p-1 border border-gray-100 dark:border-gray-700"><span className="text-[9px] truncate w-full text-center font-bold" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span><span className="text-[10px] font-mono text-gray-600 dark:text-gray-300">{count} {suns > 0 && <span className="text-red-400 text-[8px]">({suns}S)</span>}</span></div> ); })}</div></div>
+                <div key={catKey}><div className={cn("text-[9px] font-bold uppercase mb-1", cat.color)}>{cat.label}</div><div className="grid grid-cols-4 gap-2">{doctors.filter(d => d.category === catKey).map(doc => { const { count, suns } = getDocStatsInCycle(doc.id); if (count === 0) return null; return ( <div key={doc.id} className={cn("flex flex-col items-center bg-gray-50 dark:bg-gray-700/50 rounded p-1 border border-gray-100 dark:border-gray-700", doc.archived && "opacity-60 text-gray-400")}><span className={cn("text-[9px] truncate w-full text-center font-bold", doc.archived && "text-gray-400")} style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span><span className={cn("text-[10px] font-mono", doc.archived ? "text-gray-400" : "text-gray-600 dark:text-gray-300")}>{count} {suns > 0 && <span className="text-red-400 text-[8px]">({suns}S)</span>}</span></div> ); })}</div></div>
               ))}
             </div>
           </div>
@@ -944,9 +950,9 @@ export default function RosterGen() {
                    if(dates.length === 0) return null;
                    const dateString = dates.join(', ');
                    return (
-                     <div key={doc.id} className="flex items-center justify-between bg-gray-50 dark:bg-gray-700/50 p-1.5 rounded-lg text-xs border border-gray-100 dark:border-gray-700">
+                     <div key={doc.id} className={cn("flex items-center justify-between bg-gray-50 dark:bg-gray-700/50 p-1.5 rounded-lg text-xs border border-gray-100 dark:border-gray-700", doc.archived && "opacity-60")}>
                         <div className="flex items-center gap-2 overflow-hidden w-full pr-2">
-                           <span className="font-bold truncate w-24 flex-shrink-0 text-gray-700 dark:text-gray-300" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span>
+                           <span className={cn("font-bold truncate w-24 flex-shrink-0", doc.archived ? "text-gray-400" : "text-gray-700 dark:text-gray-300")} style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span>
                            <span className="text-[10px] font-mono text-gray-500 truncate">{dateString}</span>
                         </div>
                         <button onClick={() => navigator.clipboard.writeText(`${doc.name}: ${dateString}`)} className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md text-gray-400 hover:text-blue-500 transition-colors flex-shrink-0"><Copy size={14} /></button>
@@ -994,19 +1000,54 @@ export default function RosterGen() {
               {Object.keys(CATEGORIES).map(catKey => (
                 <div key={catKey} className="space-y-2"><div className="flex justify-between items-end border-b border-gray-100 dark:border-gray-800 pb-1"><span className={cn("text-[10px] font-black uppercase tracking-widest", CATEGORIES[catKey].color)}>{CATEGORIES[catKey].label}</span><button onClick={() => setDoctors([...doctors, { id: Date.now().toString(), name: "Dr. Name", category: catKey, color: PASTEL_COLORS[doctors.length % PASTEL_COLORS.length] }])} className="text-blue-500 text-[10px] font-bold bg-blue-50 px-2 py-0.5 rounded">+ ADD</button></div>
                   <div className="grid grid-cols-2 gap-2">
-                    {doctors.filter(d => d.category === catKey).map(doc => (
-                      <div key={doc.id} className="relative flex items-start bg-gray-50 dark:bg-gray-800/50 rounded-lg border border-gray-100 dark:border-gray-700 overflow-hidden pr-8 py-1">
+                    {doctors.filter(d => d.category === catKey && !d.archived).map(doc => (
+                      <div key={doc.id} className="relative flex items-start bg-gray-50 dark:bg-gray-800/50 rounded-lg border border-gray-100 dark:border-gray-700 overflow-hidden pr-10 py-1">
                         <button onClick={() => setPickingColorFor(doc.id)} className="ml-1.5 mt-1.5 w-5 h-5 rounded-full shadow-sm border border-black/10 flex-shrink-0" style={{ backgroundColor: doc.color }}></button>
                         <div className="flex flex-col w-full ml-1 border-l border-gray-200 dark:border-gray-700 pl-1 my-1">
                           <input className="w-full bg-transparent text-[11px] px-2 py-0.5 outline-none font-bold" placeholder="Short Name" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }} value={doc.name} onChange={(e) => setDoctors(doctors.map(d => d.id === doc.id ? {...d, name: e.target.value} : d))} />
                           <input className="w-full bg-transparent text-[9px] px-2 py-0.5 outline-none text-gray-500" placeholder="Long Name (Optional)" value={doc.longName || ''} onChange={(e) => setDoctors(doctors.map(d => d.id === doc.id ? {...d, longName: e.target.value} : d))} />
                         </div>
-                        <button onClick={() => handleDeleteDoctor(doc.id)} className="absolute right-2 top-3 text-red-400 hover:text-red-600"><Trash2 size={12}/></button>
+                        <div className="absolute right-1.5 top-2 flex flex-col gap-1.5 items-center">
+                          <button onClick={() => handleToggleArchiveDoctor(doc.id)} title="Archive" aria-label={`Archive ${doc.name}`} className="text-gray-400 hover:text-amber-500"><Archive size={12}/></button>
+                          <button onClick={() => handleDeleteDoctor(doc.id)} title="Delete" aria-label={`Delete ${doc.name}`} className="text-red-400 hover:text-red-600"><Trash2 size={12}/></button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
               ))}
+
+              {doctors.some(d => d.archived) && (
+                <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedStaff(prev => !prev)}
+                    className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 pb-1"
+                  >
+                    <span className="flex items-center gap-1">
+                      {showArchivedStaff ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      Archived ({doctors.filter(d => d.archived).length})
+                    </span>
+                  </button>
+                  {showArchivedStaff && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {doctors.filter(d => d.archived).map(doc => (
+                        <div key={doc.id} className="relative flex items-start bg-gray-100 dark:bg-gray-800/80 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden pr-10 py-1 opacity-75">
+                          <button onClick={() => setPickingColorFor(doc.id)} className="ml-1.5 mt-1.5 w-5 h-5 rounded-full shadow-sm border border-black/10 flex-shrink-0 bg-gray-300 dark:bg-gray-600"></button>
+                          <div className="flex flex-col w-full ml-1 border-l border-gray-200 dark:border-gray-700 pl-1 my-1">
+                            <input className="w-full bg-transparent text-[11px] px-2 py-0.5 outline-none font-bold text-gray-500 dark:text-gray-400" placeholder="Short Name" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }} value={doc.name} onChange={(e) => setDoctors(doctors.map(d => d.id === doc.id ? {...d, name: e.target.value} : d))} />
+                            <span className="text-[8px] uppercase tracking-wider text-gray-400 px-2">{CATEGORIES[doc.category]?.label}</span>
+                          </div>
+                          <div className="absolute right-1.5 top-2 flex flex-col gap-1.5 items-center">
+                            <button onClick={() => handleToggleArchiveDoctor(doc.id)} title="Restore" aria-label={`Restore ${doc.name}`} className="text-gray-400 hover:text-emerald-500"><ArchiveRestore size={12}/></button>
+                            <button onClick={() => handleDeleteDoctor(doc.id)} title="Delete" aria-label={`Delete ${doc.name}`} className="text-red-400 hover:text-red-600"><Trash2 size={12}/></button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="p-4 border-t border-gray-100 dark:border-gray-800"><button onClick={() => { saveToCloud({ doctors, assignments }); setShowDocManager(false); }} className="w-full bg-blue-600 text-white py-2.5 rounded-xl font-bold text-xs uppercase">Save Changes</button></div>
           </div>
@@ -1022,9 +1063,37 @@ export default function RosterGen() {
                 <input className="w-full p-2 bg-gray-50 dark:bg-black border border-gray-200 dark:border-gray-700 rounded-lg text-sm outline-none" placeholder={(editingDay.dateObj.getDay() === 0 ? getDayUnit(editingDay.dateObj) : "") || "Add a note..."} value={notes[editingDay.dateKey] || ''} onChange={(e) => setNotes({...notes, [editingDay.dateKey]: e.target.value})} />
                 <div className="grid grid-cols-2 gap-3">
                   {Object.entries(CATEGORIES).map(([catKey, cat]) => (
-                    <div key={catKey} className="space-y-1"><div className={cn("text-[10px] font-black uppercase mb-1", cat.color)}>{cat.label}</div><div className="flex flex-col gap-1">{doctors.filter(d => d.category === catKey).map(doc => { const isSelected = (assignments[editingDay.dateKey] || []).includes(doc.id); return ( <button key={doc.id} onClick={() => toggleDocAssignment(doc.id)} className={cn("w-full flex items-center justify-between p-1.5 rounded-lg border transition-all", isSelected ? "bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800" : "bg-white dark:bg-gray-800 border-transparent")}><div className="flex items-center gap-1.5 overflow-hidden"><div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{backgroundColor: doc.color}}/><span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 truncate" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span></div>{isSelected && <Check size={12} className="text-blue-600"/>}</button> )})}</div></div>
+                    <div key={catKey} className="space-y-1"><div className={cn("text-[10px] font-black uppercase mb-1", cat.color)}>{cat.label}</div><div className="flex flex-col gap-1">{doctors.filter(d => d.category === catKey && !d.archived).map(doc => { const isSelected = (assignments[editingDay.dateKey] || []).includes(doc.id); return ( <button key={doc.id} onClick={() => toggleDocAssignment(doc.id)} className={cn("w-full flex items-center justify-between p-1.5 rounded-lg border transition-all", isSelected ? "bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800" : "bg-white dark:bg-gray-800 border-transparent")}><div className="flex items-center gap-1.5 overflow-hidden"><div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{backgroundColor: doc.color}}/><span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 truncate" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span></div>{isSelected && <Check size={12} className="text-blue-600"/>}</button> )})}</div></div>
                   ))}
                 </div>
+                {doctors.some(d => d.archived) && (
+                  <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedInEditor(prev => !prev)}
+                      className="flex items-center gap-1 text-[10px] font-black uppercase text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    >
+                      {showArchivedInEditor ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      Archived ({doctors.filter(d => d.archived).length})
+                    </button>
+                    {showArchivedInEditor && (
+                      <div className="grid grid-cols-2 gap-1">
+                        {doctors.filter(d => d.archived).map(doc => {
+                          const isSelected = (assignments[editingDay.dateKey] || []).includes(doc.id);
+                          return (
+                            <button key={doc.id} onClick={() => toggleDocAssignment(doc.id)} className={cn("w-full flex items-center justify-between p-1.5 rounded-lg border transition-all", isSelected ? "bg-gray-200 dark:bg-gray-700 border-gray-300 dark:border-gray-600" : "bg-gray-50 dark:bg-gray-800/50 border-transparent opacity-70")}>
+                              <div className="flex items-center gap-1.5 overflow-hidden">
+                                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 bg-gray-300 dark:bg-gray-600" />
+                                <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 truncate" style={{ fontFamily: '"PT Sans Narrow"', fontWeight: 700 }}>{doc.name}</span>
+                              </div>
+                              {isSelected && <Check size={12} className="text-gray-500" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
              </div>
              <div className="p-3 border-t border-gray-100 dark:border-gray-800 flex-shrink-0"><button onClick={() => { saveToCloud(); setEditingDay(null); }} className="w-full bg-black dark:bg-white text-white dark:text-black py-2 rounded-lg font-bold text-xs uppercase">Done</button></div>
           </div>
