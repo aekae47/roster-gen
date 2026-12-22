@@ -129,6 +129,43 @@ export default function RosterGen() {
   const calendarContainerRef = useRef(null);
   const tableViewRef = useRef(null);
   const quickAssignRef = useRef(null);
+  const touchStartRef = useRef(null);
+  const justSwipedRef = useRef(false);
+
+  const shiftCycle = (delta) => {
+    setCurrentDate(prev => {
+      const d = new Date(prev);
+      d.setMonth(d.getMonth() + delta);
+      return d;
+    });
+  };
+
+  const handleCalendarTouchStart = (e) => {
+    justSwipedRef.current = false;
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleCalendarTouchEnd = (e) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 80 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      justSwipedRef.current = true;
+      shiftCycle(dx < 0 ? 1 : -1);
+      setTimeout(() => {
+        justSwipedRef.current = false;
+      }, 300);
+    }
+  };
 
   // Deselect drag tool when clicking/tapping outside calendar and quick assign palette
   useEffect(() => {
@@ -456,7 +493,7 @@ export default function RosterGen() {
   // -----------------------
 
   const handleCellClick = (dateObj, dateKey) => {
-    if (isLocked) return;
+    if (isLocked || justSwipedRef.current) return;
     if (selectedTool === 'eraser') {
       const newAssigns = { ...assignments };
       const deletedDocs = newAssigns[dateKey] || [];
@@ -788,13 +825,18 @@ export default function RosterGen() {
             </div>
             
             <div className="flex gap-1 bg-white dark:bg-gray-800 rounded-full p-1 shadow-sm border border-gray-200 dark:border-gray-700 h-fit self-center">
-               <button onClick={() => { const d = new Date(currentDate); d.setMonth(d.getMonth()-1); setCurrentDate(d); }} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"><ChevronLeft size={16}/></button>
-               <button onClick={() => { const d = new Date(currentDate); d.setMonth(d.getMonth()+1); setCurrentDate(d); }} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"><ChevronRight size={16}/></button>
+               <button onClick={() => shiftCycle(-1)} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"><ChevronLeft size={16}/></button>
+               <button onClick={() => shiftCycle(1)} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"><ChevronRight size={16}/></button>
             </div>
           </div>
         </div>
 
-        <div ref={calendarContainerRef} className={cn(viewMode === 'table' ? 'hidden' : 'block', 'print-hide')}>
+        <div
+          ref={calendarContainerRef}
+          onTouchStart={handleCalendarTouchStart}
+          onTouchEnd={handleCalendarTouchEnd}
+          className={cn(viewMode === 'table' ? 'hidden' : 'block', 'print-hide')}
+        >
           <div className="bg-white/40 dark:bg-gray-900/40 backdrop-blur-xl border border-white/50 dark:border-gray-700 rounded-2xl overflow-hidden shadow-2xl">
               <div className="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 py-3 text-center shadow-md">
                  <h2 className="text-white font-bold text-lg tracking-wide">{cycle.startDate.toLocaleString('default', { month: 'long' })} / {cycle.endDate.toLocaleString('default', { month: 'long' })}</h2>
