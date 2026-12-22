@@ -1033,21 +1033,42 @@ export default function RosterGen() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-24 left-0 right-0 z-[100] flex justify-center pointer-events-none animate-fade-in-up">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 pointer-events-none">
           <div className={cn(
-            "backdrop-blur-sm px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-3 text-sm font-bold border",
-            toast.error ? "bg-red-950/95 text-red-200 border-red-800" : "bg-gray-900/95 text-white border-gray-700/50"
+            "pointer-events-auto relative backdrop-blur-md px-6 py-4 rounded-2xl shadow-2xl border min-w-[260px] max-w-sm w-full",
+            toast.error ? "bg-red-950/95 text-red-100 border-red-700" : "bg-gray-900/95 text-white border-gray-700/80"
           )}>
+            <button
+              onClick={() => {
+                if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+                setToast(null);
+              }}
+              aria-label="Close notification"
+              className="absolute top-2.5 right-2.5 p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <X size={16} />
+            </button>
             {toast.error ? (
-              <>
-                <span className="bg-red-500/20 text-red-400 p-1 rounded-full"><X size={14} strokeWidth={3} /></span>
+              <div className="flex items-center gap-3 pr-6 text-sm font-bold">
+                <span className="bg-red-500/20 text-red-400 p-1.5 rounded-full flex-shrink-0"><X size={18} strokeWidth={3} /></span>
                 <span>{toast.message}</span>
-              </>
+              </div>
             ) : (
-              <>
-                <span className="bg-emerald-500/20 text-emerald-400 p-1 rounded-full"><Check size={14} strokeWidth={3} /></span>
-                <span>{toast.docName} <span className="text-gray-400 font-normal">assigned.</span> Total: <span className="text-amber-400 text-base ml-1">{toast.count}</span> {toast.suns > 0 && <span className="text-rose-400 text-xs ml-1">({toast.suns} Sun)</span>}</span>
-              </>
+              <div className="flex flex-col items-center text-center gap-1.5 pt-0.5">
+                <div className="flex items-center gap-2 pr-4">
+                  <span className="bg-emerald-500/20 text-emerald-400 p-1 rounded-full"><Check size={16} strokeWidth={3} /></span>
+                  <span className="text-base font-bold">{toast.docName} <span className="text-gray-400 font-normal text-sm">assigned</span></span>
+                </div>
+                <div className="flex items-baseline justify-center gap-2 mt-1">
+                  <span className="text-xs uppercase tracking-wider text-gray-400 font-bold">Total</span>
+                  <span className="text-3xl font-black text-amber-400 leading-none">{toast.count}</span>
+                  {toast.suns > 0 && (
+                    <span className="text-sm font-bold text-rose-400 bg-rose-500/15 px-2 py-0.5 rounded-full">
+                      {toast.suns} Sun
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>
