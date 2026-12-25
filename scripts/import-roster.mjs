@@ -137,6 +137,7 @@ async function getRosterStore(requireAuth) {
     initAdmin({ credential: cert(serviceAccount) });
     const adminDb = getAdminFirestore();
     const docRef = adminDb.doc('rosters/main_roster');
+    const logRef = adminDb.doc('rosters/changelog');
     return {
       authMode: 'service-account',
       async read() {
@@ -145,6 +146,12 @@ async function getRosterStore(requireAuth) {
       },
       async write(payload) {
         await docRef.set(payload, { merge: true });
+      },
+      async appendChangelog(newEntries) {
+        if (!newEntries.length) return;
+        const snap = await logRef.get();
+        const existing = snap.exists ? (snap.data().entries || []) : [];
+        await logRef.set({ entries: [...newEntries, ...existing].slice(0, 500) }, { merge: true });
       },
     };
   }
@@ -163,6 +170,7 @@ async function getRosterStore(requireAuth) {
   }
 
   const rosterRef = doc(db, 'rosters', 'main_roster');
+  const logRef = doc(db, 'rosters', 'changelog');
   return {
     authMode: email ? 'email-password' : 'anonymous-read',
     async read() {
@@ -171,6 +179,12 @@ async function getRosterStore(requireAuth) {
     },
     async write(payload) {
       await setDoc(rosterRef, payload, { merge: true });
+    },
+    async appendChangelog(newEntries) {
+      if (!newEntries.length) return;
+      const snap = await getDoc(logRef);
+      const existing = snap.exists() ? (snap.data().entries || []) : [];
+      await setDoc(logRef, { entries: [...newEntries, ...existing].slice(0, 500) }, { merge: true });
     },
   };
 }
@@ -280,13 +294,71 @@ async function main() {
     process.exit(0);
   }
 
+  const nameById = {};
+  for (const d of [...(data.doctors || []), ...doctors]) nameById[d.id] = d.name;
+  const getName = (id) => nameById[id] || id;
+  const timestamp = new Date().toISOString();
+  const changelogEntries = [];
+  let logIdx = 0;
+
+  for (const entry of entries) {
+    const dateKey = entry.date;
+    const prevIds = (data.assignments || {})[dateKey] || [];
+    const nextIds = assignments[dateKey] || [];
+    const removed = prevIds.filter(id => !nextIds.includes(id));
+    const added = nextIds.filter(id => !prevIds.includes(id));
+
+    if (removed.length > 0 && added.length > 0) {
+      changelogEntries.push({
+        id: `${Date.now()}_${logIdx++}`,
+        timestamp,
+        by: 'cli-import',
+        dateKey,
+        type: 'replace',
+        fromDocIds: removed,
+        toDocIds: added,
+        summary: `Replaced ${removed.map(getName).join(', ')} with ${added.map(getName).join(', ')}`,
+        reason: `Imported from ${path.basename(args.file)}`,
+      });
+    } else if (added.length > 0) {
+      changelogEntries.push({
+        id: `${Date.now()}_${logIdx++}`,
+        timestamp,
+        by: 'cli-import',
+        dateKey,
+        type: 'add',
+        fromDocIds: [],
+        toDocIds: added,
+        summary: `Added ${added.map(getName).join(', ')}`,
+        reason: `Imported from ${path.basename(args.file)}`,
+      });
+    } else if (removed.length > 0) {
+      changelogEntries.push({
+        id: `${Date.now()}_${logIdx++}`,
+        timestamp,
+        by: 'cli-import',
+        dateKey,
+        type: 'remove',
+        fromDocIds: removed,
+        toDocIds: [],
+        summary: `Removed ${removed.map(getName).join(', ')}`,
+        reason: `Imported from ${path.basename(args.file)}`,
+      });
+    }
+  }
+
   await store.write({
     doctors,
     assignments,
     notes,
     startDay: data.startDay ?? 26,
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: timestamp,
   });
+
+  if (changelogEntries.length > 0) {
+    await store.appendChangelog(changelogEntries);
+    console.log(`Logged ${changelogEntries.length} change(s) to rosters/changelog.`);
+  }
 
   console.log('\nSuccessfully saved roster updates to Firestore (rosters/main_roster)!');
   process.exit(0);

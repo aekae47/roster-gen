@@ -3,10 +3,10 @@ import {
   UserPlus, Lock, Unlock, Sun, Moon, 
   ChevronLeft, ChevronRight, ChevronDown, FileText, 
   Trash2, Check, X, Eraser, BarChart3, PieChart, Copy,
-  Calendar, Table, Printer, Archive, ArchiveRestore
+  Calendar, Table, Printer, Archive, ArchiveRestore, History
 } from 'lucide-react';
 import { initializeApp } from "firebase/app";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, onSnapshot, setDoc } from "firebase/firestore";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, onSnapshot, setDoc, getDoc } from "firebase/firestore";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -89,6 +89,13 @@ export default function RosterGen() {
   const [isQuickAssignOpen, setIsQuickAssignOpen] = useState(false);
   const [showArchivedStaff, setShowArchivedStaff] = useState(false);
   const [showArchivedInEditor, setShowArchivedInEditor] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
+  const [changelogEntries, setChangelogEntries] = useState([]);
+  const [changelogLoading, setChangelogLoading] = useState(false);
+  const [changelogFilter, setChangelogFilter] = useState('cycle');
+  const [changelogDoctor, setChangelogDoctor] = useState('all');
+  const [editingReasonId, setEditingReasonId] = useState(null);
+  const [reasonDraft, setReasonDraft] = useState('');
 
   const getDutyCycleKey = () => {
     const now = new Date();
@@ -131,6 +138,7 @@ export default function RosterGen() {
   const quickAssignRef = useRef(null);
   const touchStartRef = useRef(null);
   const justSwipedRef = useRef(false);
+  const lastSavedRef = useRef({ doctors: [], assignments: {}, notes: {}, ready: false });
 
   const shiftCycle = (delta) => {
     setCurrentDate(prev => {
@@ -226,6 +234,12 @@ export default function RosterGen() {
         setAssignments(data.assignments || {});
         setNotes(data.notes || {});
         setLastUpdated(data.lastUpdated || null);
+        lastSavedRef.current = {
+          doctors: data.doctors || [],
+          assignments: data.assignments || {},
+          notes: data.notes || {},
+          ready: true
+        };
         // Save to LocalStorage for next visit
         localStorage.setItem('roster_cache', JSON.stringify(data));
       }
@@ -247,19 +261,160 @@ export default function RosterGen() {
 
   const handleLogout = () => signOut(auth);
 
+  // 4. Live Sync Changelog (only while modal is open)
+  useEffect(() => {
+    if (!showChangelog) return;
+    setChangelogLoading(true);
+    const logRef = doc(db, "rosters", "changelog");
+    return onSnapshot(logRef, (snap) => {
+      if (snap.exists()) {
+        setChangelogEntries(snap.data().entries || []);
+      } else {
+        setChangelogEntries([]);
+      }
+      setChangelogLoading(false);
+    }, (error) => {
+      console.error("Changelog sync failed:", error);
+      setChangelogLoading(false);
+    });
+  }, [showChangelog]);
+
+  const computeChangelogDiff = (prev, next, actorEmail) => {
+    const nameById = {};
+    for (const d of (prev.doctors || [])) nameById[d.id] = d.name;
+    for (const d of (next.doctors || [])) nameById[d.id] = d.name;
+    const getName = (id) => nameById[id] || id;
+
+    const allDates = new Set([
+      ...Object.keys(prev.assignments || {}),
+      ...Object.keys(next.assignments || {}),
+      ...Object.keys(prev.notes || {}),
+      ...Object.keys(next.notes || {}),
+    ]);
+
+    const timestamp = new Date().toISOString();
+    const entries = [];
+    let idx = 0;
+
+    for (const dateKey of Array.from(allDates).sort()) {
+      const prevIds = (prev.assignments || {})[dateKey] || [];
+      const nextIds = (next.assignments || {})[dateKey] || [];
+      const removed = prevIds.filter(id => !nextIds.includes(id));
+      const added = nextIds.filter(id => !prevIds.includes(id));
+
+      if (removed.length > 0 && added.length > 0) {
+        entries.push({
+          id: `${Date.now()}_${idx++}`,
+          timestamp,
+          by: actorEmail,
+          dateKey,
+          type: 'replace',
+          fromDocIds: removed,
+          toDocIds: added,
+          summary: `Replaced ${removed.map(getName).join(', ')} with ${added.map(getName).join(', ')}`,
+          reason: ''
+        });
+      } else if (added.length > 0) {
+        entries.push({
+          id: `${Date.now()}_${idx++}`,
+          timestamp,
+          by: actorEmail,
+          dateKey,
+          type: 'add',
+          fromDocIds: [],
+          toDocIds: added,
+          summary: `Added ${added.map(getName).join(', ')}`,
+          reason: ''
+        });
+      } else if (removed.length > 0) {
+        entries.push({
+          id: `${Date.now()}_${idx++}`,
+          timestamp,
+          by: actorEmail,
+          dateKey,
+          type: 'remove',
+          fromDocIds: removed,
+          toDocIds: [],
+          summary: `Removed ${removed.map(getName).join(', ')}`,
+          reason: ''
+        });
+      }
+
+      const prevNote = String((prev.notes || {})[dateKey] || '').trim();
+      const nextNote = String((next.notes || {})[dateKey] || '').trim();
+      if (prevNote !== nextNote) {
+        entries.push({
+          id: `${Date.now()}_${idx++}`,
+          timestamp,
+          by: actorEmail,
+          dateKey,
+          type: 'note',
+          fromDocIds: [],
+          toDocIds: [],
+          summary: nextNote ? `Note: "${nextNote}"` : 'Cleared note',
+          reason: ''
+        });
+      }
+    }
+
+    return entries;
+  };
+
   const saveToCloud = async (updates = {}) => {
     if (!user) return;
     try {
       const rosterRef = doc(db, "rosters", "main_roster");
+      const nextDoctors = updates.doctors || doctors;
+      const nextAssignments = updates.assignments || assignments;
+      const nextNotes = updates.notes || notes;
+      const prevSnapshot = lastSavedRef.current;
+
       const payload = {
-        doctors: updates.doctors || doctors,
-        assignments: updates.assignments || assignments,
-        notes: updates.notes || notes,
+        doctors: nextDoctors,
+        assignments: nextAssignments,
+        notes: nextNotes,
         startDay: 26,
         lastUpdated: new Date().toISOString()
       };
       await setDoc(rosterRef, payload, { merge: true });
+
+      const diffEntries = prevSnapshot.ready
+        ? computeChangelogDiff(
+            prevSnapshot,
+            { doctors: nextDoctors, assignments: nextAssignments, notes: nextNotes },
+            user.email || 'unknown'
+          )
+        : [];
+
+      lastSavedRef.current = {
+        doctors: nextDoctors,
+        assignments: nextAssignments,
+        notes: nextNotes,
+        ready: true
+      };
+
+      if (diffEntries.length > 0) {
+        const logRef = doc(db, "rosters", "changelog");
+        const snap = await getDoc(logRef);
+        const existing = snap.exists() ? (snap.data().entries || []) : [];
+        const merged = [...diffEntries, ...existing].slice(0, 500);
+        await setDoc(logRef, { entries: merged }, { merge: true });
+      }
     } catch (e) { console.error("Error saving data: ", e); }
+  };
+
+  const handleSaveReason = async (entryId) => {
+    if (!user) return;
+    try {
+      const updated = changelogEntries.map(e =>
+        e.id === entryId ? { ...e, reason: reasonDraft.trim() } : e
+      );
+      setChangelogEntries(updated);
+      setEditingReasonId(null);
+      setReasonDraft('');
+      const logRef = doc(db, "rosters", "changelog");
+      await setDoc(logRef, { entries: updated }, { merge: true });
+    } catch (e) { console.error("Error saving reason: ", e); }
   };
 
   const cycle = useMemo(() => {
@@ -1142,6 +1297,184 @@ export default function RosterGen() {
         </div>
       )}
 
+      {/* Changelog Modal */}
+      {showChangelog && (() => {
+        const cycleKeys = new Set(cycle.dates.map(d => formatDateKey(d)));
+        const filtered = changelogEntries.filter(entry => {
+          if (changelogFilter === 'cycle' && !cycleKeys.has(entry.dateKey)) return false;
+          if (changelogDoctor !== 'all') {
+            const involved = [...(entry.fromDocIds || []), ...(entry.toDocIds || [])];
+            if (!involved.includes(changelogDoctor)) return false;
+          }
+          return true;
+        });
+
+        const badgeStyles = {
+          replace: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+          add: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+          remove: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
+          note: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
+        };
+        const badgeLabels = {
+          replace: 'Replaced',
+          add: 'Added',
+          remove: 'Removed',
+          note: 'Note',
+        };
+
+        const formatRosterDate = (dateKey) => {
+          if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || '';
+          const [y, m, d] = dateKey.split('-').map(Number);
+          return createKolkataDate(y, m - 1, d).toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short',
+          });
+        };
+
+        const formatDayGroup = (iso) => {
+          const dt = new Date(iso);
+          const today = formatDateKey(new Date());
+          const yestDate = new Date();
+          yestDate.setDate(yestDate.getDate() - 1);
+          const key = formatDateKey(dt);
+          if (key === today) return 'Today';
+          if (key === formatDateKey(yestDate)) return 'Yesterday';
+          return dt.toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          });
+        };
+
+        const groups = [];
+        for (const entry of filtered) {
+          const label = formatDayGroup(entry.timestamp);
+          const last = groups[groups.length - 1];
+          if (last && last.label === label) last.items.push(entry);
+          else groups.push({ label, items: [entry] });
+        }
+
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => { setShowChangelog(false); setEditingReasonId(null); }}>
+            <div onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-gray-900 w-full max-w-md rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-800 flex flex-col max-h-[85vh] max-h-[85dvh]">
+              <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center bg-gray-50/50 dark:bg-gray-800/50 rounded-t-2xl flex-shrink-0">
+                <div className="flex items-center gap-2">
+                  <History size={18} className="text-indigo-500" />
+                  <h3 className="font-bold text-sm uppercase tracking-wider text-gray-700 dark:text-gray-200">Change Log</h3>
+                </div>
+                <button onClick={() => { setShowChangelog(false); setEditingReasonId(null); }} className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="px-4 py-2.5 border-b border-gray-100 dark:border-gray-800 flex items-center gap-2 flex-shrink-0">
+                <div className="flex bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5 text-[10px] font-bold">
+                  <button
+                    onClick={() => setChangelogFilter('cycle')}
+                    className={cn("px-2.5 py-1 rounded-md transition-colors", changelogFilter === 'cycle' ? "bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm" : "text-gray-500")}
+                  >
+                    This Cycle
+                  </button>
+                  <button
+                    onClick={() => setChangelogFilter('all')}
+                    className={cn("px-2.5 py-1 rounded-md transition-colors", changelogFilter === 'all' ? "bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm" : "text-gray-500")}
+                  >
+                    All
+                  </button>
+                </div>
+                <select
+                  value={changelogDoctor}
+                  onChange={(e) => setChangelogDoctor(e.target.value)}
+                  className="flex-1 min-w-0 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-200 outline-none"
+                >
+                  <option value="all">All doctors</option>
+                  {doctors.map(d => (
+                    <option key={d.id} value={d.id}>{d.name}{d.archived ? ' (Archived)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="p-4 overflow-y-auto min-h-0 flex-1 space-y-4 custom-scrollbar">
+                {changelogLoading ? (
+                  <p className="text-center text-xs text-gray-400 py-8">Loading change log...</p>
+                ) : groups.length === 0 ? (
+                  <p className="text-center text-xs text-gray-400 py-8">No changes recorded yet.</p>
+                ) : (
+                  groups.map(group => (
+                    <div key={group.label} className="space-y-2">
+                      <div className="text-[10px] font-black uppercase tracking-widest text-gray-400">{group.label}</div>
+                      <div className="space-y-2">
+                        {group.items.map(entry => {
+                          const timeStr = new Date(entry.timestamp).toLocaleTimeString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          });
+                          const author = entry.by === 'cli-import'
+                            ? 'CLI import'
+                            : (entry.by ? entry.by.split('@')[0] : '');
+                          const isEditingThis = editingReasonId === entry.id;
+                          return (
+                            <div key={entry.id} className="bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700/70 rounded-xl p-2.5 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={cn("text-[9px] font-bold uppercase px-1.5 py-0.5 rounded", badgeStyles[entry.type] || badgeStyles.note)}>
+                                    {badgeLabels[entry.type] || entry.type}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-gray-800 dark:text-gray-200">{formatRosterDate(entry.dateKey)}</span>
+                                </div>
+                                <span className="text-[9px] text-gray-400 font-mono">{timeStr}{author ? ` · ${author}` : ''}</span>
+                              </div>
+                              <p className="text-xs text-gray-700 dark:text-gray-300 leading-snug">{entry.summary}</p>
+                              {isEditingThis ? (
+                                <div className="flex items-center gap-1.5 pt-1">
+                                  <input
+                                    type="text"
+                                    value={reasonDraft}
+                                    onChange={(e) => setReasonDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') handleSaveReason(entry.id);
+                                      if (e.key === 'Escape') { setEditingReasonId(null); setReasonDraft(''); }
+                                    }}
+                                    placeholder="e.g. Swap with 2 Jan"
+                                    autoFocus
+                                    className="flex-1 px-2 py-1 text-[11px] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md outline-none"
+                                  />
+                                  <button onClick={() => handleSaveReason(entry.id)} className="px-2 py-1 bg-indigo-600 text-white text-[10px] font-bold rounded-md">Save</button>
+                                  <button onClick={() => { setEditingReasonId(null); setReasonDraft(''); }} className="p-1 text-gray-400 hover:text-gray-600"><X size={13} /></button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  {entry.reason ? (
+                                    <p className="text-[10px] italic text-gray-500 dark:text-gray-400">"{entry.reason}"</p>
+                                  ) : (
+                                    <span />
+                                  )}
+                                  {!isLocked && (
+                                    <button
+                                      onClick={() => { setEditingReasonId(entry.id); setReasonDraft(entry.reason || ''); }}
+                                      className="text-[9px] font-bold text-indigo-500 hover:text-indigo-600 whitespace-nowrap"
+                                    >
+                                      {entry.reason ? 'Edit reason' : '+ Reason'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Toast Notification */}
       {toast && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 pointer-events-none">
@@ -1199,6 +1532,10 @@ export default function RosterGen() {
              <span className="text-[9px] font-bold">Staff</span>
           </button>
         )}
+        <button onClick={() => setShowChangelog(true)} className="flex flex-col items-center gap-1 text-gray-400 hover:text-indigo-600">
+           <div className="p-1.5 rounded-full hover:bg-indigo-50 transition-colors"><History size={20} /></div>
+           <span className="text-[9px] font-bold">Log</span>
+        </button>
         <button onClick={() => window.print()} className="flex flex-col items-center gap-1 text-gray-400 hover:text-amber-600">
            <div className="p-1.5 rounded-full hover:bg-amber-50 transition-colors"><Printer size={20} /></div>
            <span className="text-[9px] font-bold">Print</span>
