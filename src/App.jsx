@@ -311,7 +311,7 @@ export default function RosterGen() {
           type: 'replace',
           fromDocIds: removed,
           toDocIds: added,
-          summary: `${removed.map(getName).join(', ')} -> ${added.map(getName).join(', ')}`,
+          summary: `${removed.map(getName).join(', ')} → ${added.map(getName).join(', ')}`,
           reason: ''
         });
       } else if (added.length > 0) {
@@ -1428,8 +1428,10 @@ export default function RosterGen() {
                                 <span className="text-[9px] text-gray-400 font-mono">{timeStr}{author ? ` · ${author}` : ''}</span>
                               </div>
                               <p className="text-xs text-gray-700 dark:text-gray-300 leading-snug">
-                                {entry.type === 'replace' && /^Replaced .+ with .+$/.test(entry.summary || '')
-                                  ? entry.summary.replace(/^Replaced (.+) with (.+)$/, '$1 -> $2')
+                                {entry.type === 'replace'
+                                  ? (entry.summary || '')
+                                      .replace(/^Replaced (.+) with (.+)$/, '$1 → $2')
+                                      .replace(/ -> /g, ' → ')
                                   : entry.summary}
                               </p>
                               {isEditingThis ? (
