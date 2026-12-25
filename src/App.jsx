@@ -311,7 +311,7 @@ export default function RosterGen() {
           type: 'replace',
           fromDocIds: removed,
           toDocIds: added,
-          summary: `Replaced ${removed.map(getName).join(', ')} with ${added.map(getName).join(', ')}`,
+          summary: `${removed.map(getName).join(', ')} -> ${added.map(getName).join(', ')}`,
           reason: ''
         });
       } else if (added.length > 0) {
@@ -1316,7 +1316,7 @@ export default function RosterGen() {
           note: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
         };
         const badgeLabels = {
-          replace: 'Replaced',
+          replace: 'Exchange',
           add: 'Added',
           remove: 'Removed',
           note: 'Note',
@@ -1427,7 +1427,11 @@ export default function RosterGen() {
                                 </div>
                                 <span className="text-[9px] text-gray-400 font-mono">{timeStr}{author ? ` · ${author}` : ''}</span>
                               </div>
-                              <p className="text-xs text-gray-700 dark:text-gray-300 leading-snug">{entry.summary}</p>
+                              <p className="text-xs text-gray-700 dark:text-gray-300 leading-snug">
+                                {entry.type === 'replace' && /^Replaced .+ with .+$/.test(entry.summary || '')
+                                  ? entry.summary.replace(/^Replaced (.+) with (.+)$/, '$1 -> $2')
+                                  : entry.summary}
+                              </p>
                               {isEditingThis ? (
                                 <div className="flex items-center gap-1.5 pt-1">
                                   <input

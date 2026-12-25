@@ -317,7 +317,7 @@ async function main() {
         type: 'replace',
         fromDocIds: removed,
         toDocIds: added,
-        summary: `Replaced ${removed.map(getName).join(', ')} with ${added.map(getName).join(', ')}`,
+        summary: `${removed.map(getName).join(', ')} -> ${added.map(getName).join(', ')}`,
         reason: `Imported from ${path.basename(args.file)}`,
       });
     } else if (added.length > 0) {
